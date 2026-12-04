@@ -81,6 +81,7 @@ P1–P4 from Session 1 still lead. Session 2 adds three platform rules:
 | [0004](../adr/0004-own-analytical-store.md) | Own analytical store fed by CDC (Debezium → Kafka) |
 | [0005](../adr/0005-guardrail-scanning.md) | Filters plus a separate guard model scan every prompt and draft; fail closed to a fixed template |
 | [0006](../adr/0006-rag-chatbot.md) | Retailer questions answered by RAG behind intent routing (Session 4) |
+| [0007](../adr/0007-assist-deployment.md) | Assist runs as separate services with an in-country model-serving node (Session 5) |
 
 ## 6. Context viewpoint
 
@@ -106,6 +107,8 @@ inside the box, in the next sections.
 | Send Service | Consent check, holdout assignment, frequency cap, push (P3, P4) | FCM client, outbox table; consent comes from the sign-up screen through CDC |
 | MLflow | Keeps every churn model version and its metrics | Registry; the scoring task loads the promoted version |
 | Assist service (Session 4) | Answers retailer questions in the app, the only synchronous LLM path | Intent routing, read-only lookups, retrieval and re-ranking; design in [04-rag-chatbot.md](04-rag-chatbot.md) |
+| Model serving node (Session 5) | Serves Assist's small models in-country, so typed text is scanned before anything leaves | Embedding service and re-ranker on TEI, a small LLM on vLLM for intent, query rewrite and both safeguards ([ADR-0007](../adr/0007-assist-deployment.md)) |
+| Chatbot DB | Keeps Assist conversations for multi-turn context | Schema `assist_chat` in the Nabd Postgres cluster: `conversations` and `turns`, masked text only, 90 days |
 
 Each use case below has two flows. The first builds what the second reads: ingestion, nightly
 jobs or training. The second is what happens when it runs for a retailer.
@@ -285,9 +288,12 @@ point for the load test, not a promise.
 | Airflow workers | per task | 1 vCPU / 2 GiB → 4 vCPU / 8 GiB | Parallel tasks, rate-limited for the LLM |
 | Nabd store (Postgres) | primary + replica | sized by load test | Vertical; the replica serves the console |
 | Kafka | 3 brokers (managed if in-country) | vendor sizing | Partitions |
+| RAG service (Assist) | 3, stateless | sized by load test | HPA on CPU |
+| Model serving node | 1 GPU node, 24 GB card (L4 class) | vLLM capped at 75% of the card | One node; a second is added on the ADR-0007 trigger |
 
-- **No GPUs.** The models are classical and run on CPU; the LLM and embeddings come from an API
-  ([ADR-0001](../adr/0001-llm-hosting.md)). GPUs come back into the plan only if we self-host.
+- **One GPU node.** The campaign models are classical and run on CPU. One in-country GPU node
+  serves Assist's small models ([ADR-0007](../adr/0007-assist-deployment.md)); drafting still uses
+  the API ([ADR-0001](../adr/0001-llm-hosting.md)).
 - **Two pods minimum** for anything on the send path, so one crash doesn't stop delivery.
 - **Peaks.** Ramadan and Eid move the evening peak later and higher. HPA covers the API and the
   rules; the nightly window is checked against peak-season data before Ramadan.
@@ -426,6 +432,7 @@ security). Numbers are first targets.
 | Approval Console API | 99.5% | p50 < 100 ms, p95 < 500 ms | 50 RPS |
 | Abandoned-cart nudge | 99.9% of triggers sent | p95 < 5 min from the 2-hour mark | 50 events/s peak |
 | Nightly pipeline | Done by 06:00 on 29 of 30 nights | — | 20,000 retailers |
+| Assist (retailer chat) | 99.5% | p95 < 6 s for document answers; under 1 s for small talk and lookups | 1 message/s at peak |
 
 ### Observability
 
@@ -456,6 +463,10 @@ a deployment.
 | Pushes in a retailer's first week | 2 | Marketing | 7.1, Send Service |
 | Circuit breaker opens after | 5 failures in a row | Platform | `LLMClient` |
 | Hot window for features and scores | 3 months | Data | 9.4 |
+| Assist history window | Last 6 turns verbatim | Platform | Assist, History manager |
+| Assist summary threshold | 1,500 history tokens | Platform | Assist, History manager |
+| OCR confidence to index a page | 0.85 | Data | Assist ingestion |
+| Index reconciliation interval | 1 hour | Data | Assist ingestion |
 
 ### Security clearance
 
