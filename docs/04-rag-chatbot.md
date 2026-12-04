@@ -35,7 +35,10 @@ database is looked up, not ingested.
 
 Arabic OCR is still unreliable, so distributor terms come in as structured fields wherever
 possible. A scanned PDF is accepted, but its extracted text goes to the distributor for a
-one-time check before it is indexed.
+one-time check before it is indexed. Session 5 adds the detection step: a page with under ~50
+characters of text counts as scanned and goes to OCR, and pages under 0.85 confidence go to an
+ops review queue instead of the index
+([05-deployment-mini-project.md](05-deployment-mini-project.md), section 4).
 
 ## 3. Ingestion flow
 
@@ -70,8 +73,15 @@ Parsing and chunking contain no model. The only model call is the embedding step
 | Help-center articles | One chunk per article, or per subheading if long | Articles are short and single-topic |
 
 Every chunk carries: document id, version, owner, audience (all retailers, or the governorates a
-distributor serves), and the section title. The audience field is what the access filter in
-section 4 reads.
+distributor serves), `valid_until`, and the section title. The audience field is what the access
+filter in section 4 reads. `valid_until` is filtered in the same query, so an expired term stops
+being served at its expiry time even if no event ever arrives.
+
+**Drift.** An hourly reconciliation DAG compares the doc registry (the source of truth, fed by
+CDC) with the index on doc_id, version, content hash and `valid_until`. It expires or re-ingests
+anything that drifted, and alerts (S1) if the drift survives two runs. Ingestion events are
+idempotent on (doc_id, version), so a replayed event changes nothing, and failed events go to a
+dead-letter queue.
 
 ## 4. Question flow
 
@@ -171,7 +181,10 @@ retailer sees it.
 - Unanswered questions are reviewed every week. Most fixes are a missing or outdated document,
   not a model change.
 
-## 9. Left for Session 5
+## 9. Session 5: deployment and multi-turn
 
-Evaluation (the question set, faithfulness and retrieval scores), context engineering, and
-observability for the chat path; then drawing Assist as containers in the deployment view.
+How Assist runs (ingestion DAG, RAG service, in-country model-serving node), the multi-turn
+context design and the degraded modes are in
+[05-deployment-mini-project.md](05-deployment-mini-project.md), drawn in
+[`05-assist-deployment.drawio`](../diagrams/src/05-assist-deployment.drawio) and decided in
+[ADR-0007](../adr/0007-assist-deployment.md).
