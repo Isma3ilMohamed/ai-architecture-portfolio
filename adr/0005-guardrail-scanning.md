@@ -1,7 +1,7 @@
 # ADR-0005: Guardrail scanning around every LLM call
 
 ```
-Status:  Accepted
+Status:  Accepted (amended 2026-12-04)
 Session: 3 (use-case flows)
 Date:    2026-11-04
 ```
@@ -74,6 +74,16 @@ sent that failed a scan.
 We self-host a model (ADR-0001's revisit trigger): the guard then moves to the same in-country
 cluster. Or the block rate stays under 0.5% for three months and marketing wants to drop the
 second scan on template-only nudges.
+
+## Amendments
+
+**2026-12-04 (Session 5): the guard moves in-country for Assist.**
+
+For Nabd Assist, the guard model runs in-country on the model serving node
+([ADR-0007](0007-assist-deployment.md)), as the Input safeguard and the Output safeguard. Retailers
+type free text, so it has to be scanned before anything leaves the country. This is the revisit
+trigger above, applied to one path. Campaign drafts are unchanged: their guard still runs through
+`LLMClient`.
 
 ## Related
 

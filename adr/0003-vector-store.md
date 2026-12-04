@@ -1,7 +1,7 @@
 # ADR-0003: Vector store
 
 ```
-Status:  Accepted (amended by ADR-0004, 2026-10-26)
+Status:  Accepted (amended by ADR-0004, 2026-10-26; and 2026-12-04)
 Session: 1 (governance pack)
 Date:    2026-10-22
 ```
@@ -59,6 +59,13 @@ The index grows beyond ~5M vectors, or p95 retrieval exceeds 200 ms.
   a second store and a second sync path without a gain we can measure yet. pgvector stays, and
   the `VectorStore` interface keeps a move to Qdrant a one-component change. Qdrant is the target
   if the revisit trigger below fires.
+
+**2026-12-04 (Session 5): where Assist's embeddings come from.**
+
+- Assist embeddings come from the in-country Embedding service on the model serving node
+  ([ADR-0007](0007-assist-deployment.md)), not through `LLMClient`. They are costed per node, not
+  per token. Campaign embeddings can move to the same service later.
+- The `VectorStore` decision is unchanged.
 
 ## Related
 
