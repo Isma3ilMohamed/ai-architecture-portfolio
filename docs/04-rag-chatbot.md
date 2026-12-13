@@ -194,5 +194,5 @@ context design and the degraded modes are in
 [`05-assist-deployment.drawio`](../diagrams/src/05-assist-deployment.drawio) and decided in
 [ADR-0007](../adr/0007-assist-deployment.md).
 
-Left for Session 6: the evaluation set (faithfulness and retrieval scores) and the feedback loop in
-Langfuse.
+Session 6: evaluation, feedback loop and threat model are in
+[06-security-and-evals.md](06-security-and-evals.md).
