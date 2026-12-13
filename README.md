@@ -60,6 +60,6 @@ The scenario is made up for this course.
 | 03 | Use-case flows: training and inference | [Components viewpoint in the SDD](docs/02-sdd.md#7-components-viewpoint) · [ADR 0005](adr/0005-guardrail-scanning.md) · ADR 0001 amended |
 | 04 | RAG chatbot | [Nabd Assist design](docs/04-rag-chatbot.md) · [mini project notes](docs/04-rag-mini-project.md) · [diagram](diagrams/src/04-rag-chatbot.drawio) · [ADR 0006](adr/0006-rag-chatbot.md) |
 | 05 | Service deployment & multi-turn context | [Mini project notes](docs/05-deployment-mini-project.md) · [diagram](diagrams/src/05-assist-deployment.drawio) · [ADR 0007](adr/0007-assist-deployment.md) |
-| 06 | Orchestration, evaluation and GPU capacity | [Security and evals](docs/06-security-and-evals.md) · [agentic hooks](docs/06-agentic-hooks.md) · [ADR 0008](adr/0008-agentic-hooks.md) |
+| 06 | Orchestration, evaluation and GPU capacity | [Security and evals](docs/06-security-and-evals.md) · [agentic hooks](docs/06-agentic-hooks.md) · [ADR 0008](adr/0008-agentic-hooks.md) · [C1, C2, C3 views and the Day-1 check](docs/06-architecture-views.md) |
 
 **Capstone.** The final architecture document and slides go in [capstone/](capstone/). The document comes in a later PR; the sections it draws on are in the [SDD](docs/02-sdd.md) and the Session 6 docs above.
