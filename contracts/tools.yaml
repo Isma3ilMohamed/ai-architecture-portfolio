@@ -1,0 +1,145 @@
+# Tool contracts for Nabd Assist and the Round 2 agent layer (ADR-0008).
+# One entry per tool. A new tool, or a change to scopes or side effects, is a reviewed change.
+# identity_source is always the session token: no tool takes a retailer id from model output.
+
+version: 1
+roles:
+  - retailer
+  - distributor
+  - marketer
+  - ops_reviewer
+  - assist_service
+  - agent_service
+
+tools:
+  - name: get_order_status
+    version: 1
+    description: Status of one of the asking retailer's own orders.
+    input_schema:
+      type: object
+      properties:
+        order_id: {type: string}
+      required: [order_id]
+    output_schema:
+      type: object
+      properties:
+        order_id: {type: string}
+        status: {type: string, enum: [placed, confirmed, out_for_delivery, delivered, cancelled]}
+        expected_delivery: {type: string, format: date}
+    side_effects: none
+    scopes: [orders:read:own]
+    identity_source: session_token
+    rate_limit: 20 per 10 minutes per retailer
+    timeout_ms: 1000
+    owner: Platform
+    enabled: true
+    requires_approval: false
+
+  - name: get_offer_price
+    version: 1
+    description: Current approved price and discount of an offer the retailer can see.
+    input_schema:
+      type: object
+      properties:
+        offer_id: {type: string}
+      required: [offer_id]
+    output_schema:
+      type: object
+      properties:
+        offer_id: {type: string}
+        price_egp: {type: number}
+        discount_pct: {type: number}
+        valid_until: {type: string, format: date-time}
+    side_effects: none
+    scopes: [offers:read:approved]
+    identity_source: session_token
+    rate_limit: 20 per 10 minutes per retailer
+    timeout_ms: 1000
+    owner: Platform
+    enabled: true
+    requires_approval: false
+
+  - name: search_policy
+    version: 1
+    description: Top chunks from policies, distributor terms and help articles, filtered to the retailer's audience.
+    input_schema:
+      type: object
+      properties:
+        query: {type: string, maxLength: 2000}
+        k: {type: integer, default: 5, maximum: 20}
+      required: [query]
+    output_schema:
+      type: object
+      properties:
+        chunks:
+          type: array
+          items:
+            type: object
+            properties:
+              chunk_id: {type: string}
+              doc_id: {type: string}
+              version: {type: integer}
+              title: {type: string}
+              text: {type: string}
+              score: {type: number}
+    side_effects: none
+    scopes: [documents:read:audience]
+    identity_source: session_token
+    rate_limit: 20 per 10 minutes per retailer
+    timeout_ms: 1500
+    owner: Data
+    enabled: true
+    requires_approval: false
+
+  - name: handoff_to_support
+    version: 1
+    description: Opens a support ticket with the masked transcript. The only Round 1 write.
+    input_schema:
+      type: object
+      properties:
+        conversation_id: {type: string}
+        reason: {type: string, enum: [complaint, legal_threat, payment_dispute, no_answer, retailer_asked, out_of_scope]}
+      required: [conversation_id, reason]
+    output_schema:
+      type: object
+      properties:
+        ticket_id: {type: string}
+    side_effects: write
+    scopes: [support_tickets:create:own]
+    identity_source: session_token
+    rate_limit: 3 per hour per retailer
+    timeout_ms: 2000
+    owner: Platform
+    enabled: true
+    requires_approval: false
+
+  # Proposed for Round 2. Off until the ARB approves the first write tool (ADR-0008 revisit trigger).
+  - name: draft_reorder
+    version: 0
+    description: Builds a draft cart from one of the retailer's past orders, at today's approved prices. Never places the order.
+    input_schema:
+      type: object
+      properties:
+        source_order_id: {type: string}
+      required: [source_order_id]
+    output_schema:
+      type: object
+      properties:
+        draft_cart_id: {type: string}
+        lines:
+          type: array
+          items:
+            type: object
+            properties:
+              sku: {type: string}
+              quantity: {type: integer}
+              price_egp: {type: number}
+    side_effects: write
+    scopes: [carts:write:own]
+    identity_source: session_token
+    rate_limit: 5 per hour per retailer
+    timeout_ms: 3000
+    owner: Platform
+    enabled: false
+    requires_approval: true
+    approver_role: retailer
