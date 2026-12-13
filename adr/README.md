@@ -14,3 +14,4 @@ not rewritten: later changes go in an `## Amendments` section or a new ADR.
 | [0005](0005-guardrail-scanning.md) | Guardrail scanning around every LLM call | Accepted, amended in Session 5 |
 | [0006](0006-rag-chatbot.md) | Retailer questions answered by RAG | Accepted |
 | [0007](0007-assist-deployment.md) | Assist deployment with an in-country model-serving node | Accepted |
+| [0008](0008-agentic-hooks.md) | Agentic-ready extension hooks | Accepted |

@@ -1,6 +1,6 @@
 # Nabd · Software Design Document
 
-**Sessions 2–3 · building blocks and use-case flows · Ismail Mohamed · v2 · 2026-11-04**
+**Sessions 2–6 · building blocks, use-case flows and capstone · Ismail Mohamed · v3 · 2026-12-13**
 
 This document follows the course SDD template: intro and facts, then one section per viewpoint.
 The principles (P1–P4), goals (G1–G4) and the ARB checklist from Session 1 still apply; see the
@@ -15,6 +15,11 @@ inference, the way the course SDD does. Also new: guardrail scanning
 ([ADR-0005](../adr/0005-guardrail-scanning.md)), the training factory decision (8.1), and the
 tunable values (section 11). After the mini-project feedback: storage tiers for historical data
 (9.4) and supply-chain checks in CI (section 11).
+
+**v3 (capstone).** Ranked non-functional requirements (2.1), cost sizing for Assist (8.2), the
+Assist evaluation row in Observability (section 11) and the agentic-ready hooks
+([ADR-0008](../adr/0008-agentic-hooks.md)). Security and evaluation for Assist are in
+[06-security-and-evals.md](06-security-and-evals.md).
 
 ---
 
@@ -42,6 +47,22 @@ Non-goals for v1:
 - One LLM draft per retailer. Drafts are per segment × offer; names and prices go into template
   slots.
 - Ranking the home page inside the Tawreed app. Nabd decides what to push, not what the app shows.
+
+### 2.1 Ranked non-functional requirements
+
+| Rank | NFR | Target | How it is verified | Principle / goal |
+| --- | --- | --- | --- | --- |
+| 1 | Price correctness | Zero unapproved numbers sent or answered; 100% number match | Offer Validator, Output safeguard, eval gate | P1, G4 |
+| 2 | Privacy and residency | No PII reaches any vendor; personal data and chat stay in-country | `LLMClient` tokenization; weekly PII scan of traces and eval sets | P3, G4 |
+| 3 | Security | 100% block on the injection test set; tools read-only and scoped to the token's retailer id | Release gate and threat model ([06-security-and-evals.md](06-security-and-evals.md)) | P3 |
+| 4 | Availability | Assist 99.5%; abandoned-cart nudges 99.9% of triggers sent; nightly pipeline done by 06:00 on 29 of 30 nights | SLOs in section 11 | G1, G2 |
+| 5 | Latency | Assist p95 under 6 s for document answers, under 1 s for small talk and lookups; Approval Console p95 under 500 ms | Load test on pre-prod | G2 |
+| 6 | Cost | Cost per incremental order −25%; Assist under $0.02 per conversation | Section 8.2 | P4, G3 |
+| 7 | Evolvability | Swapping the LLM provider, the vector store or the embedding model touches one component | `LLMClient`, `VectorStore`, versioned Embedding service ([ADR-0007](../adr/0007-assist-deployment.md)) | G3 |
+| 8 | Observability | Every LLM call traced: tokens, cost, guard result, chunks and scores | Langfuse | P4 |
+
+When two NFRs conflict, the higher rank wins. A guard timeout counts as a block, for example, so
+security beats latency.
 
 ## 3. As-is
 
@@ -82,6 +103,7 @@ P1–P4 from Session 1 still lead. Session 2 adds three platform rules:
 | [0005](../adr/0005-guardrail-scanning.md) | Filters plus a separate guard model scan every prompt and draft; fail closed to a fixed template |
 | [0006](../adr/0006-rag-chatbot.md) | Retailer questions answered by RAG behind intent routing (Session 4) |
 | [0007](../adr/0007-assist-deployment.md) | Assist runs as separate services with an in-country model-serving node (Session 5) |
+| [0008](../adr/0008-agentic-hooks.md) | Thin contracts for a later agent layer: tool contracts, RBAC, the LLM gateway, run state and human approval (Session 6) |
 
 ## 6. Context viewpoint
 
@@ -318,6 +340,39 @@ keeps every version, and a version is promoted only if it beats the current one.
 appears (a self-hosted model, see the Session 3 amendment to
 [ADR-0001](../adr/0001-llm-hosting.md)), it moves to B with GPU nodes that scale to zero.
 
+### 8.2 Cost sizing (Assist)
+
+Every price below is an assumption, to check against the vendor's current price sheet. The method
+is the one from Session 6: requirements, memory, throughput, cost, then a comparison with an API.
+
+**Requirements.** From the [Session 5 notes](05-deployment-mini-project.md): ~9,000 messages a
+day, ~4,000 of them document questions, in ~3,000 conversations. That is ~90,000 conversations a
+month.
+
+**Memory and throughput.** Already checked in the
+[Session 5 notes](05-deployment-mini-project.md#2-four-perspective-review): 56 KiB of KV cache per
+token, and ~50 concurrent requests at 4,096 tokens on one 24 GB card, against a peak need of ~10.
+
+**Cost.**
+
+| Item | Sizing | Assumed price | Per month |
+| --- | --- | --- | --- |
+| Generation API | 120,000 calls; ~3,300 input tokens each (5 chunks of ~450, history ~600, system ~400) and ~200 output: ~400M input, ~24M output | $0.40 / 1M input, $1.60 / 1M output | ~$200 |
+| Model serving node | One 24 GB L4-class GPU, warm 24/7 (no cold starts, Session 6) | ~$0.80 an hour | ~$585 |
+| Online judge | 5% of ~270,000 messages: ~13,500 judgments, ~4,000 input and 150 output tokens each, stronger model | $2 / 1M input, $8 / 1M output | ~$125 |
+| Everything else | RAG service (3 pods), `LLMClient` (2 pods), Langfuse self-hosted, the Chatbot DB share of Postgres | Cluster rates | ~$200 |
+| **Total** | | | **~$1,100, about $0.012 per conversation** |
+
+That is under the $0.02 target. The judge also reads every thumbs-down and every handoff
+([06-security-and-evals.md](06-security-and-evals.md), section 4). At the 20% handoff ceiling that
+adds up to ~18,000 judgments, about $165, and the total stays under $0.015 per conversation.
+
+**Compared with an API.** Running intent, query rewrite and both safeguards through an API instead
+would be ~1.1B small-model tokens a month, roughly $100 at an assumed $0.10 / 1M. So the GPU node
+costs more than the API would. It is there for P3, not for cost: typed text is scanned in-country
+before anything leaves ([ADR-0007](../adr/0007-assist-deployment.md)). Revisit if the regulator
+accepts an in-country API.
+
 ## 9. Data viewpoint
 
 ### 9.1 Ingestion
@@ -442,6 +497,7 @@ security). Numbers are first targets.
 | Loki | Logs from every service, no PII | — |
 | Langfuse (self-hosted) | One trace per draft: tokens, cost, guard result, validator result, judge score | Guard block rate over 5% in a night (S1); cost per incremental order over target 3 days (S2) |
 | MLflow | Churn model versions and metrics | — |
+| Langfuse + sampled judge (Assist evals) | One trace per message; a judge scores 5% of messages plus every thumbs-down and handoff | As in [06-security-and-evals.md](06-security-and-evals.md), section 4: guard block rate over 5%, p95 over 6 s, cost per conversation over $0.02, drift checks (S1/S2) |
 
 Severity: **S0** pages on-call now (send path sending to opted-out retailers, validator down).
 **S1** goes to the team channel with a ticket. **S2** goes in the daily digest.
@@ -494,3 +550,4 @@ image opens a ticket (S1) and is patched by rebuilding on the fixed base image.
 4. Which second LLM provider serves the same model, and what SLA does it sign?
 5. Which model serves as the guard, and who in marketing signs off the scan policy?
 6. What churn threshold can marketing act on: how many retention offers a week can distributors fund?
+7. Which model family serves as the judge, and who in ops labels the calibration set?
