@@ -24,6 +24,12 @@ python -m pytest            # offline: fake LLM adapter and fake embedder, no ke
 Model ids, K, keep, the history window, thresholds and the retrieval mode are all in
 [`config.yaml`](config.yaml). Data, traces and eval runs go to `.data/`, which git ignores.
 
+On Groq's free tier each model allows about 100 requests a day, and gpt-oss-safeguard only 2,000
+tokens a minute. A demo plus an eval uses about 16 requests on each of Prompt Guard and
+gpt-oss-20b. When Groq answers 429, `LLMClient` waits the `retry-after` it sends (up to
+`llm.rate_limit_max_wait_s`) instead of counting it as an outage, so an eval can take a minute or
+two. A daily limit fails at once, and the guards then block, as they should.
+
 ## What the demo shows
 
 The demo runs as retailer R-1001, who buys from Al-Nour. The retailer id comes from the session,
@@ -79,8 +85,12 @@ handoff reason. Masked text only.
 - The Context builder runs after the Input safeguard, not in parallel with it. Simpler to read;
   the real service overlaps them inside one 550 ms budget.
 - Intent and the standalone query come from one small-model call (task `intent`) instead of two.
-- The re-rank threshold (`reranker.threshold`) is a first guess. 04 section 6 says to set it from
-  the eval set, and that needs the real 120 cases.
+- The re-rank threshold (`reranker.threshold`) is -2.0, set from the first real eval run. At 0.0
+  the late-payment question (mt-02) fell back even though the right chunk was first (score -0.5).
+  The fridge warranty question, which has no answer, scored higher (-0.2). So the threshold alone
+  cannot separate them. It only drops clearly unrelated queries (the expired promo scored -5.6),
+  and the answer prompt's "I don't know" handles the rest. 04 section 6 says to set the threshold
+  from the eval set, and that needs the real 120 cases.
 - Prompt Guard, gpt-oss-safeguard and Qwen are preview models on Groq. Fine for a PoC.
 
 ## Evals
@@ -93,4 +103,6 @@ family (Qwen) than the generator (gpt-oss), on a 1-5 rubric mapped to 0-1. `--co
 and hybrid retrieval on the same rewritten queries and prints recall@5 for both. Each run is saved
 in `.data/eval_runs/` with the model ids; `--baseline <file>` fails the run if faithfulness or
 recall@5 drops by more than 2 points. Nine cases are enough to show the mechanics, not to tune
-anything.
+anything. One miss moves a score by 11 to 20 points, so two runs of the same code can land on
+different sides of a gate. The judge is noisy too: in one run it gave a correct answer a relevance
+of 1 out of 5 with no real reason.
