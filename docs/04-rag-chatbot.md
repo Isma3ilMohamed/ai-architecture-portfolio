@@ -196,3 +196,6 @@ context design and the degraded modes are in
 
 Session 6: evaluation, feedback loop and threat model are in
 [06-security-and-evals.md](06-security-and-evals.md).
+
+Both paths side by side, offline ingestion and online inference, are drawn in the capstone view C3:
+[`capstone-c3-dual-path.drawio`](../diagrams/src/capstone-c3-dual-path.drawio).

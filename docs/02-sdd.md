@@ -111,6 +111,9 @@ Unchanged from Session 1: retailers, distributors and marketers use Tawreed's ap
 Nabd sits behind them and talks to two vendors, the LLM API and FCM. What Session 2 adds is
 inside the box, in the next sections.
 
+The capstone context view is C1: [`capstone-c1-context.drawio`](../diagrams/src/capstone-c1-context.drawio),
+explained in [06-architecture-views.md](06-architecture-views.md).
+
 ## 7. Components viewpoint
 
 | Component | Job | Inside |
@@ -300,7 +303,8 @@ threshold is set with marketing, not by the model (section 11).
 ## 8. Deployment viewpoint
 
 Everything runs on Kubernetes in an in-country region. The first sizing below is a starting
-point for the load test, not a promise.
+point for the load test, not a promise. The capstone deployment view is C2:
+[`capstone-c2-deployment.drawio`](../diagrams/src/capstone-c2-deployment.drawio).
 
 | Service | Pods | Request → limit | Scaling |
 | --- | --- | --- | --- |
