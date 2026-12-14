@@ -456,7 +456,7 @@ def c2():
     d.edge([(290, 590), (655, 590), (655, 430)], label="drafts for approval (P2)", seg=0)
     d.edge([(1390, 860), (1390, 430)], dashed=True, label="cart events", seg=0)
     d.edge([(1320, 910), (1280, 910)], dashed=True)
-    d.edge([(1480, 430), (1480, 1010)], "grey", dashed=True, label="traces, metrics", seg=0)
+    d.edge([(1480, 430), (1480, 1010)], "grey", dashed=True, label="traces and metrics\nfrom every service", seg=0)
     legend(d, 1120)
     return d
 
@@ -511,7 +511,7 @@ def c3():
     d.box(430, 707, 170, 36, None, ["550 ms, in parallel with", "the Context builder"], "yellow")
     d.box(940, 708, 200, 22, None, ["embed + search 80 · re-rank 120"], "yellow")
     d.box(1300, 708, 120, 22, None, ["generate 3,500"], "yellow")
-    d.box(1490, 708, 120, 22, None, ["300 ms"], "yellow")
+    d.box(1490, 708, 90, 22, None, ["300 ms"], "yellow")
     d.box(1680, 708, 180, 22, None, ["total ~4.7 s of 6 s"], "yellow")
 
     d.edge([(120, 650), (145, 650)])
@@ -530,7 +530,7 @@ def c3():
     d.edge([(1650, 650), (1680, 650)])
     d.edge([(1240, 700), (1240, 820)], dashed=True,
            label="Vector DB or provider down:\nFAQ, extractive answer, rule menu", seg=0, lw=200)
-    d.edge([(1100, 790), (1125, 790), (1125, 935), (1440, 935), (1440, 700)], label="(a) rows for the slots", seg=2)
+    d.edge([(1100, 790), (1125, 790), (1125, 935), (1620, 935), (1620, 700)], label="(a) template with slots, no LLM (P1)", seg=2)
 
     # Evaluation band
     d.group(20, 975, 1860, 135, "Evaluation (Session 6)", "grey", dashed=False)
