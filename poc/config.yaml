@@ -14,11 +14,11 @@ models:
 # include_reasoning; it does not take reasoning_format. Qwen 3.8 takes reasoning_effort "none".
 task_params:
   answer: {reasoning_effort: medium, include_reasoning: false, max_completion_tokens: 1200}
-  intent: {reasoning_effort: low, include_reasoning: false, max_completion_tokens: 400}
+  intent: {reasoning_effort: low, include_reasoning: false, max_completion_tokens: 400, temperature: 0}
   summary: {reasoning_effort: low, include_reasoning: false, max_completion_tokens: 400}
   guard_in: {max_completion_tokens: 16}
   guard_out: {reasoning_effort: low, include_reasoning: false, max_completion_tokens: 300}
-  judge: {reasoning_effort: none, max_completion_tokens: 400}
+  judge: {reasoning_effort: none, max_completion_tokens: 400, temperature: 0}
 
 # USD per 1M tokens (input, output), from the same Groq page. Used for the cost per call.
 prices:
@@ -34,6 +34,7 @@ llm:
   backoff_s: 0.5          # 0.5 s, then 1 s
   breaker_failures: 5     # open after 5 failures in a row
   breaker_cooldown_s: 30  # then one half-open probe
+  rate_limit_max_wait_s: 30  # on a 429, wait what Groq asks for, up to this; never counts for the breaker
 
 embedding:
   model: sentence-transformers/all-MiniLM-L6-v2
@@ -41,7 +42,7 @@ embedding:
 
 reranker:
   model: cross-encoder/ms-marco-MiniLM-L6-v2   # current Hub name of ms-marco-MiniLM-L-6-v2
-  threshold: 0.0          # top re-rank score below this goes to Fallback; tune with the eval set
+  threshold: -2.0         # top re-rank score below this goes to Fallback; see poc/README.md
 
 retrieval:
   mode: dense             # dense | hybrid (dense + BM25, reciprocal rank fusion)

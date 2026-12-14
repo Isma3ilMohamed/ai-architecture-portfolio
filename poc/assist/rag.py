@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+from . import pii
 from .context import ContextBuilder, HistoryManager, Session
 from .embedding import Embedder, Reranker
 from .llm_client import CircuitOpen, GroqAdapter, LLMClient, LLMError
@@ -31,11 +32,13 @@ FALLBACK = ("I couldn't find a reliable answer. The closest help article is \"{t
             "You can also talk to Tawreed support.")
 
 ANSWER_PROMPT = """You are Tawreed's assistant for small retailers. Answer the retailer's question
-using only the numbered sources below. Rules:
+using only the sources below. Each source starts with its id in brackets. Rules:
 - Use only facts from the sources. Copy numbers exactly as written in the sources.
 - After each fact, cite its source id in square brackets, like [al-nour-terms#minimum-order].
+  Never cite by position, like [1].
 - If the sources do not answer the question, reply exactly: I don't know.
-- Two or three short sentences, in the language of the question. No phone numbers.
+- Two or three short sentences. Reply in the language the question is written in: an English
+  question gets an English answer, even when the sources or names are Egyptian. No phone numbers.
 
 Sources:
 {sources}
@@ -44,6 +47,19 @@ Last turns:
 {turns}
 
 Question: {question}"""
+
+
+# gpt-oss writes its own typography: U+2011 hyphens, narrow no-break spaces, and citations in
+# lenticular brackets. Turn them into plain ASCII so citations parse and the text reads the same.
+MODEL_TEXT = str.maketrans({
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2212": "-",
+    "\u00a0": " ", "\u202f": " ", "\u2009": " ",
+    "\u3010": "[", "\u3011": "]",
+})
+
+
+def clean_model_text(text: str) -> str:
+    return text.translate(MODEL_TEXT).strip()
 
 
 def handoff_reason(text: str) -> str:
@@ -116,12 +132,13 @@ class AssistService:
             trace.set(route="fallback", fallback_reason="below_rerank_threshold")
             return FALLBACK.format(title=self.fallback_title(kept))
 
-        sources = "\n".join(f"[{i}] ({c.chunk_id}) {c.text}" for i, c in enumerate(kept, 1))
+        sources = "\n".join(f"[{c.chunk_id}] {c.text}" for c in kept)
         turns = "\n".join(f"Retailer: {u}\nAssistant: {a}" for u, a in self.history.recent(session.conversation_id))
         prompt = ANSWER_PROMPT.format(sources=sources, turns=turns or "(none)", question=ctx.standalone_query)
         try:
             with trace.step("generate"):
-                answer = self.llm.generate("answer", [{"role": "user", "content": prompt}]).strip()
+                answer = self.llm.generate("answer", [{"role": "user", "content": prompt}])
+            answer = clean_model_text(answer)
         except (CircuitOpen, LLMError) as e:
             reply.route = "fallback"
             trace.set(route="fallback", fallback_reason=f"generation_failed: {str(e)[:80]}")
@@ -137,6 +154,7 @@ class AssistService:
         trace.data["guards"]["output"] = [r.__dict__ for r in results]
         if not all(r.allowed for r in results):
             reply.route = "blocked_output"
+            trace.set(blocked_answer=pii.mask(answer))  # what the model wrote, for the ops review
             return BLOCKED_OUT
         titles = []
         for c in kept:
@@ -203,8 +221,12 @@ def build_service(settings, adapter=None, embedder=None, reranker=None, mode: st
     if mode:
         cfg = {**cfg, "retrieval": {**cfg["retrieval"], "mode": mode}}
     llm = LLMClient(cfg, adapter or GroqAdapter())
-    embedder = embedder or Embedder(cfg["embedding"]["model"], str(cfg["embedding"]["version"]))
-    reranker = reranker or Reranker(cfg["reranker"]["model"])
+    if embedder is None:
+        embedder = Embedder(cfg["embedding"]["model"], str(cfg["embedding"]["version"]))
+        embedder.load()  # load at start-up so the first question's latency is real
+    if reranker is None:
+        reranker = Reranker(cfg["reranker"]["model"])
+        reranker.load()
     history = HistoryManager(settings.chat_db, llm, cfg["history"]["window"], cfg["history"]["summary_after"])
     return AssistService(cfg, llm, embedder, reranker, VectorDB(settings.vector_db),
                          Lookup(settings.tools_yaml, settings.orders_db), history,

@@ -21,6 +21,14 @@ class CircuitOpen(LLMError):
     pass
 
 
+class RateLimited(LLMError):
+    """The provider said 429. retry_after is how long it asked us to wait, in seconds."""
+
+    def __init__(self, message: str, retry_after: float):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 @dataclass
 class Completion:
     text: str
@@ -49,13 +57,21 @@ class GroqAdapter:
         key = api_key or os.environ.get("GROQ_API_KEY")
         if not key:
             raise LLMError("GROQ_API_KEY is not set (copy poc/.env.example to poc/.env)")
-        from groq import Groq
+        import groq
 
-        self._client = Groq(api_key=key, max_retries=0)  # LLMClient does the retries
+        self._groq = groq
+        self._client = groq.Groq(api_key=key, max_retries=0)  # LLMClient does the retries
 
     def complete(self, model: str, messages: list[dict], params: dict, timeout: float,
                  task: str = "") -> Completion:
-        resp = self._client.chat.completions.create(model=model, messages=messages, timeout=timeout, **params)
+        try:
+            resp = self._client.chat.completions.create(model=model, messages=messages, timeout=timeout, **params)
+        except self._groq.RateLimitError as e:
+            try:
+                wait = float(e.response.headers.get("retry-after", "2"))
+            except (TypeError, ValueError):
+                wait = 2.0
+            raise RateLimited(str(e)[:200], wait) from e
         usage = getattr(resp, "usage", None)
         return Completion(
             text=resp.choices[0].message.content or "",
@@ -75,6 +91,7 @@ class LLMClient:
         self.backoff = llm["backoff_s"]
         self.breaker_failures = llm["breaker_failures"]
         self.breaker_cooldown = llm["breaker_cooldown_s"]
+        self.rate_limit_max_wait = llm.get("rate_limit_max_wait_s", 0)
         self.adapter = adapter
         self._sleep, self._clock = sleep, clock
         self.failures_in_a_row = 0
@@ -114,26 +131,39 @@ class LLMClient:
         masked = [{**m, "content": pii.mask(m["content"])} for m in messages]
 
         last_error = ""
-        for attempt in range(self.retries + 1):
+        attempt = 0
+        while attempt <= self.retries:
             start = self._clock()
             try:
                 out = self.adapter.complete(model, masked, params, timeout or self.timeout, task=task)
-            except Exception as e:  # noqa: BLE001 - any provider error counts as a failure
+            except RateLimited as e:
+                # A 429 means "slow down", not "the provider is down": wait as asked and try again,
+                # without counting it towards the breaker. A long wait (a daily limit) is a failure.
+                last_error = f"RateLimited: {e}"[:200]
+                self.calls.append(CallRecord(task, model, 0, 0, 0.0, int((self._clock() - start) * 1000),
+                                             False, last_error))
+                attempt += 1
+                if e.retry_after > self.rate_limit_max_wait or attempt > self.retries:
+                    break
+                self._sleep(e.retry_after)
+                continue
+            except Exception as e:  # noqa: BLE001 - any other provider error counts as a failure
                 last_error = f"{type(e).__name__}: {e}"[:200]
                 self.calls.append(CallRecord(task, model, 0, 0, 0.0, int((self._clock() - start) * 1000),
                                              False, last_error))
+                attempt += 1
                 self._failed()
                 if self.is_open:
                     raise CircuitOpen(f"provider circuit opened after {self.failures_in_a_row} failures") from e
-                if attempt < self.retries:
-                    self._sleep(self.backoff * (2 ** attempt))
+                if attempt <= self.retries:
+                    self._sleep(self.backoff * (2 ** (attempt - 1)))
                 continue
             self._succeeded()
             self.calls.append(CallRecord(task, model, out.tokens_in, out.tokens_out,
                                          self.cost(model, out.tokens_in, out.tokens_out),
                                          int((self._clock() - start) * 1000), True))
             return out.text
-        raise LLMError(f"{task} failed after {self.retries + 1} tries: {last_error}")
+        raise LLMError(f"{task} failed after {attempt} tries: {last_error}")
 
     def take_calls(self) -> list[CallRecord]:
         """Calls made since the last take, for the per-message trace."""

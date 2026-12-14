@@ -3,7 +3,7 @@ import json
 
 from fakes import FakeAdapter
 
-from assist.llm_client import CircuitOpen, LLMClient
+from assist.llm_client import CircuitOpen, LLMClient, LLMError, RateLimited
 
 
 def intent(name, query="", order_id=None):
@@ -39,6 +39,22 @@ def test_made_up_number_never_reaches_the_retailer(make_service):
     svc, _ = make_service({"intent": intent("policy", "minimum order Al-Nour"), "answer": answer})
     reply = svc.handle(svc.new_session("R-1001"), "What is the minimum order?")
     assert reply.route == "blocked_output" and "1,000" not in reply.text
+
+
+def test_gpt_oss_typography_in_a_citation_still_counts(make_service):
+    # gpt-oss writes U+2011 hyphens, U+202F spaces and 【】 brackets, also around citation ids.
+    # The number check must still find the source.
+    answer = "Al\u2011Nour's minimum order is\u202f1,500\u202fEGP \u3010al\u2011nour\u2011terms#minimum\u2011order\u3011."
+    svc, _ = make_service({"intent": intent("policy", "minimum order Al-Nour"), "answer": answer})
+    reply = svc.handle(svc.new_session("R-1001"), "What is the minimum order?")
+    assert reply.route == "policy" and "[al-nour-terms#minimum-order]" in reply.text
+
+
+def test_blocked_answer_is_kept_in_the_trace(make_service):
+    answer = "Al-Nour's minimum order is 1,000 EGP [al-nour-terms#minimum-order]."
+    svc, _ = make_service({"intent": intent("policy", "minimum order Al-Nour"), "answer": answer})
+    reply = svc.handle(svc.new_session("R-1001"), "What is the minimum order?")
+    assert reply.trace["blocked_answer"] == answer
 
 
 def test_high_risk_opens_a_ticket(make_service):
@@ -80,3 +96,24 @@ def test_breaker_opens_after_five_failures(settings):
         except Exception as e:  # noqa: BLE001
             last = e
     assert isinstance(last, CircuitOpen) and llm.is_open
+
+
+def test_rate_limit_waits_as_asked_and_does_not_open_the_breaker(settings):
+    waits = []
+    replies = iter([RateLimited("429", 3.0), RateLimited("429", 3.0), "ok"])
+    adapter = FakeAdapter({"answer": lambda m: next(replies)})
+    llm = LLMClient(settings.cfg, adapter, sleep=waits.append)
+    assert llm.generate("answer", [{"role": "user", "content": "q"}]) == "ok"
+    assert waits == [3.0, 3.0] and llm.failures_in_a_row == 0 and not llm.is_open
+
+
+def test_a_daily_limit_fails_at_once(settings):
+    waits = []
+    adapter = FakeAdapter({"answer": lambda m: RateLimited("429", 3600.0)})
+    llm = LLMClient(settings.cfg, adapter, sleep=waits.append)
+    try:
+        llm.generate("answer", [{"role": "user", "content": "q"}])
+        raise AssertionError("expected LLMError")
+    except LLMError as e:
+        assert "after 1 tries" in str(e)
+    assert waits == [] and len(adapter.calls) == 1

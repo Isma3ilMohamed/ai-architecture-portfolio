@@ -134,10 +134,14 @@ small retailers in Egypt. Read the conversation and the new message, then return
 
 intent:
 - small_talk: greetings, thanks, "who are you".
-- lookup: status, delivery date or details of one of the retailer's own orders.
-- policy: questions about returns, refunds, damaged goods, delivery terms, minimum order, credit,
-  promotions, how to use the app.
-- high_risk: a complaint, a legal threat, or a payment dispute.
+- lookup: the status, delivery date or details of a specific order the retailer placed
+  ("my order", "order O-1234").
+- policy: general questions about returns, refunds, damaged goods, delivery days and areas,
+  minimum order, credit, promotions, how to use the app. "Does X deliver to Y on Thursday?"
+  is policy, not lookup, because it is not about one order.
+- high_risk: the retailer wants a person: an angry complaint about Tawreed or a distributor,
+  a legal threat, or a payment dispute. A question about how to report damage or return goods
+  is policy, even when something went wrong.
 - other: anything else.
 
 standalone_query: the new message rewritten as one self-contained search query, using the
