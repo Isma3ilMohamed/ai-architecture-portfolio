@@ -49,6 +49,7 @@ The scenario is made up for this course.
 | [adr/](adr/) | One file per architecture decision, numbered across the whole course |
 | [capstone/](capstone/) | Final architecture document and slides |
 | [contracts/](contracts/) | Tool contracts for Assist and the later agent layer |
+| [poc/](poc/) | A small runnable slice of Nabd Assist with its eval cases |
 | [tools/](tools/) | Checks that run in CI |
 
 ## Sessions
@@ -63,3 +64,5 @@ The scenario is made up for this course.
 | 06 | Orchestration, evaluation and GPU capacity | [Security and evals](docs/06-security-and-evals.md) · [agentic hooks](docs/06-agentic-hooks.md) · [ADR 0008](adr/0008-agentic-hooks.md) · [C1, C2, C3 views and the Day-1 check](docs/06-architecture-views.md) |
 
 **Capstone.** The final architecture document and slides go in [capstone/](capstone/). The document comes in a later PR; the sections it draws on are in the [SDD](docs/02-sdd.md) and the Session 6 docs above.
+
+**Run the PoC.** A runnable slice of Nabd Assist (Lane B and a reduced Lane A of C3) with 9 eval cases: see [poc/README.md](poc/README.md).

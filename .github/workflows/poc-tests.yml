@@ -1,0 +1,21 @@
+name: poc-tests
+on:
+  pull_request:
+    paths:
+      - "poc/**"
+      - "contracts/tools.yaml"
+      - ".github/workflows/poc-tests.yml"
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: poc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # Test requirements only: a fake LLM adapter and a fake embedder, no model downloads, no key.
+      - run: pip install -r requirements-test.txt
+      - run: python -m pytest

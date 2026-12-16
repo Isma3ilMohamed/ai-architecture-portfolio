@@ -36,6 +36,7 @@ p95 budget, with the budget written on each step. The Embedding service is drawn
 the lanes, because both must use the same pinned model version or search silently breaks. The
 band at the bottom is the evaluation loop from
 [06-security-and-evals.md](06-security-and-evals.md).
+The PoC implements Lane B and a reduced Lane A: [poc/README.md](../poc/README.md).
 
 ## 2. Day-1 over-engineering check
 
