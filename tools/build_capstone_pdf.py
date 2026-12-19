@@ -16,31 +16,16 @@ Images stay local files. The page count is checked with pypdf; the script exits 
 from __future__ import annotations
 
 import argparse
-import os
-import posixpath
-import re
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import markdown
-from pypdf import PdfReader
 
-REPO = Path(__file__).resolve().parent.parent
+from pdf_common import REPO, absolute_links, finish, print_pdf
+
 SRC = REPO / "capstone" / "architecture-document.md"
 OUT = REPO / "capstone" / "architecture-document.pdf"
-GITHUB = "https://github.com/Isma3ilMohamed/ai-architecture-portfolio/blob/master/"
 PAGES_MIN, PAGES_MAX = 6, 8
-
-CHROME_CANDIDATES = [
-    os.environ.get("CHROME", ""),
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    shutil.which("google-chrome") or "",
-    shutil.which("chromium") or "",
-]
 
 CSS = """
 @page {
@@ -74,60 +59,14 @@ h2 + p, h3 + p, h3 + ul, h2 + ul, h3 + table, h2 + table { break-before: avoid; 
 """
 
 
-def find_chrome() -> str:
-    for c in CHROME_CANDIDATES:
-        if c and Path(c).exists():
-            return c
-    sys.exit("No Chrome or Chromium found; set CHROME to its binary.")
-
-
-def absolute_links(html: str) -> str:
-    """Relative links to repo files become GitHub links; images stay local file:// URLs."""
-
-    def href(m: re.Match) -> str:
-        url = m.group(1)
-        if re.match(r"^(https?:|mailto:|#)", url):
-            return m.group(0)
-        path, _, frag = url.partition("#")
-        target = posixpath.normpath(posixpath.join("capstone", path))
-        return f'href="{GITHUB}{target}{"#" + frag if frag else ""}"'
-
-    def src(m: re.Match) -> str:
-        url = m.group(1)
-        if re.match(r"^(https?:|file:|data:)", url):
-            return m.group(0)
-        return f'src="{(SRC.parent / url).resolve().as_uri()}"'
-
-    html = re.sub(r'href="([^"]+)"', href, html)
-    return re.sub(r'src="([^"]+)"', src, html)
-
-
 def build_html() -> str:
     text = SRC.read_text(encoding="utf-8")
     body = markdown.markdown(text, extensions=["tables", "fenced_code"])
     body = body.replace("<p>Details:", '<p class="details">Details:')
-    body = absolute_links(body)
+    body = absolute_links(body, SRC.parent)
     return (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             f"<title>Nabd: Architecture Document</title><style>{CSS}</style></head>"
             f"<body>{body}</body></html>")
-
-
-def print_pdf(html: str, out: Path) -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        page = Path(tmp) / "document.html"
-        page.write_text(html, encoding="utf-8")
-        cmd = [find_chrome(), "--headless", "--disable-gpu", "--no-pdf-header-footer",
-               "--allow-file-access-from-files", f"--print-to-pdf={out}", page.as_uri()]
-        subprocess.run(cmd, check=True, capture_output=True, timeout=120)
-
-
-def render_pngs(pdf: Path, out_dir: Path) -> None:
-    import pypdfium2 as pdfium
-
-    out_dir.mkdir(parents=True, exist_ok=True)
-    doc = pdfium.PdfDocument(str(pdf))
-    for i in range(len(doc)):
-        doc[i].render(scale=1.6).to_pil().save(out_dir / f"page-{i + 1}.png")
 
 
 def main() -> int:
@@ -136,15 +75,7 @@ def main() -> int:
     args = ap.parse_args()
 
     print_pdf(build_html(), OUT)
-    pages = len(PdfReader(str(OUT)).pages)
-    print(f"{OUT.relative_to(REPO)}: {pages} pages")
-    if args.png:
-        render_pngs(OUT, args.png)
-        print(f"pages rendered to {args.png}")
-    if not PAGES_MIN <= pages <= PAGES_MAX:
-        print(f"page count {pages} is outside {PAGES_MIN}-{PAGES_MAX}", file=sys.stderr)
-        return 1
-    return 0
+    return finish(OUT, PAGES_MIN, PAGES_MAX, args.png)
 
 
 if __name__ == "__main__":
