@@ -1,0 +1,5 @@
+# Build tools/build_capstone_pdf.py (also needs Google Chrome or Chromium)
+markdown==3.11.4
+pypdf==7.4.0
+pypdfium2==5.15.2
+pillow==13.0.0

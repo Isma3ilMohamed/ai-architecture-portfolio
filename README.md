@@ -63,6 +63,6 @@ The scenario is made up for this course.
 | 05 | Service deployment & multi-turn context | [Mini project notes](docs/05-deployment-mini-project.md) · [diagram](diagrams/src/05-assist-deployment.drawio) · [ADR 0007](adr/0007-assist-deployment.md) |
 | 06 | Orchestration, evaluation and GPU capacity | [Security and evals](docs/06-security-and-evals.md) · [agentic hooks](docs/06-agentic-hooks.md) · [ADR 0008](adr/0008-agentic-hooks.md) · [C1, C2, C3 views and the Day-1 check](docs/06-architecture-views.md) |
 
-**Capstone.** The final architecture document and slides go in [capstone/](capstone/). The document comes in a later PR; the sections it draws on are in the [SDD](docs/02-sdd.md) and the Session 6 docs above.
+**Capstone.** The architecture document, sections A to E in 8 pages, is [capstone/architecture-document.pdf](capstone/architecture-document.pdf) ([source](capstone/architecture-document.md)). It condenses the [SDD](docs/02-sdd.md) and the Session 6 docs above. All capstone deliverables are listed in [capstone/README.md](capstone/README.md).
 
 **Run the PoC.** A runnable slice of Nabd Assist (Lane B and a reduced Lane A of C3) with 9 eval cases: see [poc/README.md](poc/README.md).
