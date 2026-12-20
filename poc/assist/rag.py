@@ -8,17 +8,18 @@ One message takes one path (04, section 4):
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import date
 
 from . import pii
 from .context import ContextBuilder, HistoryManager, Session
 from .embedding import Embedder, Reranker
-from .llm_client import CircuitOpen, GroqAdapter, LLMClient, LLMError
+from .llm_client import CircuitOpen, FaultAdapter, GroqAdapter, LLMClient, LLMError
 from .lookup import Lookup, order_template
 from .safeguards import InputSafeguard, OutputSafeguard
 from .trace import Trace, TraceWriter
-from .vector_db import Candidate, VectorDB
+from .vector_db import Candidate, VectorDB, VectorDBDown
 
 SMALL_TALK = "Hi! I'm Tawreed's assistant for orders, offers and policies. How can I help?"
 OTHER = ("I can help with your orders, offers and Tawreed policies. For anything else, "
@@ -30,6 +31,13 @@ DONT_KNOW = "I don't know. The documents I can use don't cover that. You can tal
 HANDOFF = "I've passed this to Tawreed support with our conversation (ticket {ticket}). Someone will contact you soon."
 FALLBACK = ("I couldn't find a reliable answer. The closest help article is \"{title}\". "
             "You can also talk to Tawreed support.")
+
+# Failure switches for the demo: name -> the outage it stands for.
+FAULTS = {
+    "retrieval-down": "Vector DB down",
+    "provider-down": "LLM provider down",
+    "guard-down": "Input safeguard down",
+}
 
 ANSWER_PROMPT = """You are Tawreed's assistant for small retailers. Answer the retailer's question
 using only the sources below. Each source starts with its id in brackets. Rules:
@@ -95,6 +103,21 @@ class AssistService:
         self.mode, self.k, self.keep, self.rrf_k = r["mode"], r["k"], r["keep"], r["rrf_k"]
         self.threshold = cfg["reranker"]["threshold"]
         self.today = today
+        self.faults: list[str] = []
+        # Read once at start-up: the Fallback must work while the Vector DB is down.
+        row = vdb.conn.execute("SELECT title FROM chunks WHERE doc_id LIKE 'help-%' ORDER BY doc_id").fetchone()
+        self.help_title = row[0] if row else "Help center"
+
+    def simulate(self, names) -> None:
+        """Switch simulated failures on, and every other one off. For the PoC and its demo only:
+        nothing turns these on by default, and the real system has no such switch."""
+        unknown = set(names) - set(FAULTS)
+        if unknown:
+            raise ValueError(f"unknown fault {', '.join(sorted(unknown))}; choose from {', '.join(FAULTS)}")
+        self.faults = [f for f in FAULTS if f in names]
+        self.vdb.simulate_down = "retrieval-down" in names
+        self.llm.adapter.down = "provider-down" in names
+        self.input_guard.simulate_down = "guard-down" in names
 
     def new_session(self, retailer_id: str) -> Session:
         found = self.lookup.retailer(retailer_id)
@@ -116,15 +139,20 @@ class AssistService:
         for c in kept:
             if c.doc_id.startswith("help-"):
                 return c.title
-        row = self.vdb.conn.execute("SELECT title FROM chunks WHERE doc_id LIKE 'help-%' ORDER BY doc_id").fetchone()
-        return row[0] if row else "Help center"
+        return self.help_title
 
     def _policy(self, ctx, session: Session, trace: Trace, reply: Reply) -> str:
         if self.llm.is_open:
+            reply.route = "fallback"
             trace.set(route="fallback", fallback_reason="provider_circuit_open")
             return FALLBACK.format(title=self.fallback_title([]))
-        with trace.step("retrieve_rerank"):
-            kept = self.retrieve(ctx.standalone_query, session)
+        try:
+            with trace.step("retrieve_rerank"):
+                kept = self.retrieve(ctx.standalone_query, session)
+        except (VectorDBDown, sqlite3.Error):
+            reply.route = "fallback"
+            trace.set(route="fallback", fallback_reason="vector_db_down")
+            return FALLBACK.format(title=self.fallback_title([]))
         reply.kept = kept
         trace.set(chunks=[{"chunk_id": c.chunk_id, **c.scores} for c in kept])
         if not kept or kept[0].scores["rerank"] < self.threshold:
@@ -208,6 +236,7 @@ class AssistService:
         with trace.step("summary"):
             self.history.maybe_summarise(session.conversation_id)
         trace.data["route"] = trace.data.get("route") or reply.route
+        trace.set(simulated_faults=list(self.faults), breaker=self.llm.breaker_state)
         reply.text = text
         reply.trace = trace.finish(text, self.llm.take_calls())
         if self.traces:
@@ -220,7 +249,7 @@ def build_service(settings, adapter=None, embedder=None, reranker=None, mode: st
     cfg = settings.cfg
     if mode:
         cfg = {**cfg, "retrieval": {**cfg["retrieval"], "mode": mode}}
-    llm = LLMClient(cfg, adapter or GroqAdapter())
+    llm = LLMClient(cfg, FaultAdapter(adapter or GroqAdapter()))
     if embedder is None:
         embedder = Embedder(cfg["embedding"]["model"], str(cfg["embedding"]["version"]))
         embedder.load()  # load at start-up so the first question's latency is real

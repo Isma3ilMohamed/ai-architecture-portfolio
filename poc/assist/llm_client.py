@@ -3,6 +3,10 @@
 Callers say what they need (task) and pass messages. The client picks the model for the task,
 masks phone numbers, retries, keeps a circuit breaker, and records tokens, cost and latency of
 every call. One adapter (Groq) is enough for the PoC; provider B would be one more adapter class.
+
+There are two circuit breakers, because the design has two upstreams. Answers come from the external
+provider. The guards, intent and summary run on the in-country Model serving node, which Groq only
+stands in for here. A healthy guard call must not hide a provider that is down.
 """
 from __future__ import annotations
 
@@ -13,7 +17,14 @@ from dataclasses import dataclass
 from . import pii
 
 
+PROVIDER_TASKS = {"answer", "judge"}  # every other task belongs to the Model serving node
+
+
 class LLMError(RuntimeError):
+    pass
+
+
+class ProviderDown(LLMError):
     pass
 
 
@@ -80,6 +91,48 @@ class GroqAdapter:
         )
 
 
+class FaultAdapter:
+    """PoC only: wraps the real adapter so a demo can take the answer provider down.
+
+    Off by default. While `down` is set, every answer call raises a provider error (not a 429)
+    without reaching the network. The other tasks pass through.
+    """
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.down = False
+
+    def complete(self, model: str, messages: list[dict], params: dict, timeout: float,
+                 task: str = "") -> Completion:
+        if self.down and task in PROVIDER_TASKS:
+            raise ProviderDown("simulated provider outage")
+        return self.inner.complete(model, messages, params, timeout, task=task)
+
+
+class Breaker:
+    """closed -> open after N failures in a row -> half-open after the cooldown, for one probe."""
+
+    def __init__(self, failures: int, cooldown: float, clock):
+        self.limit, self.cooldown, self._clock = failures, cooldown, clock
+        self.failures_in_a_row = 0
+        self.opened_at: float | None = None
+
+    @property
+    def state(self) -> str:
+        if self.opened_at is None:
+            return "closed"
+        return "open" if self._clock() - self.opened_at < self.cooldown else "half-open"
+
+    def failed(self) -> None:
+        self.failures_in_a_row += 1
+        if self.failures_in_a_row >= self.limit:
+            self.opened_at = self._clock()
+
+    def succeeded(self) -> None:
+        self.failures_in_a_row = 0
+        self.opened_at = None
+
+
 class LLMClient:
     def __init__(self, cfg: dict, adapter, sleep=time.sleep, clock=time.monotonic):
         self.models = cfg["models"]
@@ -89,30 +142,21 @@ class LLMClient:
         self.timeout = llm["timeout_s"]
         self.retries = llm["retries"]
         self.backoff = llm["backoff_s"]
-        self.breaker_failures = llm["breaker_failures"]
-        self.breaker_cooldown = llm["breaker_cooldown_s"]
         self.rate_limit_max_wait = llm.get("rate_limit_max_wait_s", 0)
         self.adapter = adapter
         self._sleep, self._clock = sleep, clock
-        self.failures_in_a_row = 0
-        self.opened_at: float | None = None
+        self.provider = Breaker(llm["breaker_failures"], llm["breaker_cooldown_s"], clock)
+        self.node = Breaker(llm["breaker_failures"], llm["breaker_cooldown_s"], clock)
         self.calls: list[CallRecord] = []
 
-    # ---- circuit breaker ----
+    @property
+    def breaker_state(self) -> str:
+        """closed, open or half-open, for the answer provider."""
+        return self.provider.state
+
     @property
     def is_open(self) -> bool:
-        if self.opened_at is None:
-            return False
-        return self._clock() - self.opened_at < self.breaker_cooldown  # after cooldown: half-open probe
-
-    def _failed(self) -> None:
-        self.failures_in_a_row += 1
-        if self.failures_in_a_row >= self.breaker_failures:
-            self.opened_at = self._clock()
-
-    def _succeeded(self) -> None:
-        self.failures_in_a_row = 0
-        self.opened_at = None
+        return self.provider.state == "open"
 
     def cost(self, model: str, tokens_in: int, tokens_out: int) -> float:
         p_in, p_out = self.prices.get(model, (0.0, 0.0))
@@ -122,7 +166,8 @@ class LLMClient:
                  timeout: float | None = None) -> str:
         if task not in self.models:
             raise LLMError(f"no model route for task {task!r}")
-        if self.is_open:
+        breaker = self.provider if task in PROVIDER_TASKS else self.node
+        if breaker.state == "open":
             raise CircuitOpen("provider circuit is open")
         model = self.models[task]
         params = dict(self.task_params.get(task, {}))
@@ -152,13 +197,13 @@ class LLMClient:
                 self.calls.append(CallRecord(task, model, 0, 0, 0.0, int((self._clock() - start) * 1000),
                                              False, last_error))
                 attempt += 1
-                self._failed()
-                if self.is_open:
-                    raise CircuitOpen(f"provider circuit opened after {self.failures_in_a_row} failures") from e
+                breaker.failed()
+                if breaker.state == "open":
+                    raise CircuitOpen(f"provider circuit opened after {breaker.failures_in_a_row} failures") from e
                 if attempt <= self.retries:
                     self._sleep(self.backoff * (2 ** (attempt - 1)))
                 continue
-            self._succeeded()
+            breaker.succeeded()
             self.calls.append(CallRecord(task, model, out.tokens_in, out.tokens_out,
                                          self.cost(model, out.tokens_in, out.tokens_out),
                                          int((self._clock() - start) * 1000), True))

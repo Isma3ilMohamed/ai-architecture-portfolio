@@ -42,6 +42,7 @@ class InputSafeguard:
         self.max_chars = cfg["guards"]["max_input_chars"]
         self.threshold = cfg["guards"]["prompt_guard_threshold"]
         self.timeout = cfg["guards"]["timeout_s"]
+        self.simulate_down = False  # PoC only, see AssistService.simulate
 
     def rules(self, text: str, session_retailer: str) -> GuardResult:
         if len(text) > self.max_chars:
@@ -78,6 +79,8 @@ class InputSafeguard:
         if not result.allowed:
             return result, masked
         try:
+            if self.simulate_down:
+                raise LLMError("simulated Input safeguard outage")
             raw = self.llm.generate("guard_in", [{"role": "user", "content": masked}], timeout=self.timeout)
             score = self.parse_prompt_guard(raw)
         except LLMError as e:

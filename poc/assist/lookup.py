@@ -20,7 +20,7 @@ class Lookup:
     def __init__(self, tools_yaml: Path, orders_db: Path):
         contract = yaml.safe_load(tools_yaml.read_text())
         self.tools = {t["name"]: t for t in contract["tools"]}
-        self.conn = sqlite3.connect(orders_db)
+        self.conn = sqlite3.connect(orders_db, check_same_thread=False)
         self.handlers = {"get_order_status": self._get_order_status}
 
     def retailer(self, retailer_id: str) -> tuple[str, str] | None:

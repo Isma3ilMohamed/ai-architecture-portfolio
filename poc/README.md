@@ -17,6 +17,7 @@ cp .env.example .env        # then put your Groq key in GROQ_API_KEY
 python -m assist ingest     # seeds mock orders, builds the index (downloads two small models once)
 python -m assist demo       # the fixed script below, step by step with latency
 python -m assist chat --retailer R-1001
+streamlit run app.py        # the same service in a browser, see "UI"
 python -m assist eval --compare
 python -m pytest            # offline: fake LLM adapter and fake embedder, no key needed
 ```
@@ -29,6 +30,49 @@ tokens a minute. A demo plus an eval uses about 16 requests on each of Prompt Gu
 gpt-oss-20b. When Groq answers 429, `LLMClient` waits the `retry-after` it sends (up to
 `llm.rate_limit_max_wait_s`) instead of counting it as an outage, so an eval can take a minute or
 two. A daily limit fails at once, and the guards then block, as they should.
+
+## UI
+
+```bash
+streamlit run app.py        # from poc/, after `python -m assist ingest`
+```
+
+A thin page over the same service as the CLI. It adds no routing, prompts or models.
+
+- **Chat:** example buttons, the route each message took, the model calls, latency, cost and sources.
+  "How this answer was produced" opens the step table, the standalone query, the chunks with their
+  re-rank scores, and the guard results. Masked text only.
+- **Evaluation:** the newest run in `.data/eval_runs/`. The page never runs the eval itself.
+- **Documents:** the eight documents, and which ones the selected retailer can see.
+
+The service is shared by every browser tab, so the circuit breaker is too.
+
+## Simulate a failure
+
+Three switches, off by default, in the sidebar and on the command line. They exist only in this PoC,
+to show the fallbacks from the [architecture document](../capstone/architecture-document.md),
+section C.
+
+```bash
+python -m assist demo --simulate retrieval-down
+python -m assist chat --retailer R-1001 --simulate provider-down,guard-down
+```
+
+| Switch | What fails | What the retailer sees |
+| --- | --- | --- |
+| `retrieval-down` | The Vector DB raises | Document questions get the Fallback, with no generator call. Lookups and small talk work |
+| `provider-down` | Every answer call fails with a provider error | The Fallback. After 5 failures in a row the breaker opens and the provider is not called. After 30 s it goes half-open and lets one probe through |
+| `guard-down` | The Input safeguard classifier fails | The fixed reply, for every message: fail closed |
+
+Where the PoC does less than the design:
+
+- **One provider.** The real system switches to provider B with the same model, and the retailer
+  sees no change. The PoC has nothing to switch to, so it goes straight to the Fallback.
+- **One simple Fallback.** It names a help article. The design has a rule-matched FAQ for a Vector DB
+  outage and the top 3 excerpts when both providers are down.
+
+`provider-down` fails only the answer calls. The guards and the Context builder also run on Groq
+here, but they stand in for the in-country Model serving node, so they have a breaker of their own.
 
 ## What the demo shows
 
