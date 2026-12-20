@@ -51,7 +51,7 @@ class Session:
 
 class HistoryManager:
     def __init__(self, path: Path, llm, window: int = 6, summary_after: int = 6):
-        self.conn = sqlite3.connect(path)
+        self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.executescript(CHAT_SCHEMA)
         self.llm, self.window, self.summary_after = llm, window, summary_after
 

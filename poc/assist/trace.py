@@ -15,6 +15,51 @@ from pathlib import Path
 from . import pii
 
 
+STEP_NAMES = [
+    ("input_safeguard", "Input safeguard"),
+    ("context_builder", "Context builder"),
+    ("lookup", "Read-only lookup"),
+    ("retrieve_rerank", "Retrieve + re-rank"),
+    ("generate", "LLMClient (answer)"),
+    ("output_safeguard", "Output safeguard"),
+    ("summary", "History manager"),
+]
+
+
+def _step_detail(key: str, t: dict) -> str:
+    if key == "input_safeguard":
+        g = t["guards"].get("input", {})
+        if not g.get("allowed", True):
+            return f"BLOCK ({g.get('reason')})"
+        score = g.get("detail", {}).get("score")
+        return f"pass (rules, prompt guard {score:.2f})" if score is not None else "pass"
+    if key == "context_builder":
+        return f"intent={t['intent']}  query=\"{t['rewritten_query']}\""
+    if key == "lookup":
+        return f"get_order_status, {'found' if t.get('lookup', {}).get('found') else 'not found'} -> template, no LLM"
+    if key == "retrieve_rerank":
+        if t.get("fallback_reason") == "vector_db_down":
+            return "Vector DB down"
+        top = ", ".join(f"{c['chunk_id']} {c['rerank']:.1f}" for c in t["chunks"][:3])
+        return f"top: {top}" if top else "no candidates"
+    if key == "generate":
+        calls = [c for c in t["llm_calls"] if c["task"] == "answer"]
+        ok = next((c for c in calls if c["ok"]), None)
+        if ok:
+            return f"{ok['model']}, {ok['tokens_in']}+{ok['tokens_out']} tokens"
+        return f"failed, {len(calls)} tries"
+    if key == "output_safeguard":
+        return ", ".join(g["reason"] for g in t["guards"].get("output", []))
+    return ""
+
+
+def step_rows(t: dict) -> list[tuple[str, str, int]]:
+    """(step, detail, ms) for each step a message went through. Used by the CLI and the UI."""
+    ms = t["latency_ms"]
+    return [(label, _step_detail(key, t), ms[key]) for key, label in STEP_NAMES
+            if key in ms and not (key == "summary" and ms[key] < 5)]
+
+
 class Trace:
     def __init__(self, conversation_id: str, retailer_id: str, query: str):
         self.started = time.perf_counter()

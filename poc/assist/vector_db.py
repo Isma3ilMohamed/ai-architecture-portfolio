@@ -45,6 +45,10 @@ def tokenize(text: str) -> list[str]:
     return TOKEN_RE.findall(text.lower().replace(",", ""))
 
 
+class VectorDBDown(RuntimeError):
+    pass
+
+
 @dataclass
 class Candidate:
     chunk_id: str
@@ -67,7 +71,9 @@ def rrf(rankings: list[list[str]], k: int = 60) -> list[tuple[str, float]]:
 class VectorDB:
     def __init__(self, path: Path):
         self.path = path
-        self.conn = sqlite3.connect(path)
+        # The UI calls from more than one thread, one message at a time.
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.simulate_down = False  # PoC only, see AssistService.simulate
         self.conn.executescript(SCHEMA)
 
     # ---- write side (Lane A only) ----
@@ -121,6 +127,8 @@ class VectorDB:
     def search(self, query_vec, query_text: str, audiences: list[str], today: date,
                mode: str = "dense", k: int = 20, rrf_k: int = 60) -> list[Candidate]:
         """query_vec is an Embeddings object for one query. Returns up to k candidates."""
+        if self.simulate_down:
+            raise VectorDBDown("simulated Vector DB outage")
         meta = self.index_meta()
         if meta is None:
             raise RuntimeError("the index is empty: run `python -m assist ingest` first")

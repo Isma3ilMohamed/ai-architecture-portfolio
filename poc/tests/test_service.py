@@ -104,7 +104,7 @@ def test_rate_limit_waits_as_asked_and_does_not_open_the_breaker(settings):
     adapter = FakeAdapter({"answer": lambda m: next(replies)})
     llm = LLMClient(settings.cfg, adapter, sleep=waits.append)
     assert llm.generate("answer", [{"role": "user", "content": "q"}]) == "ok"
-    assert waits == [3.0, 3.0] and llm.failures_in_a_row == 0 and not llm.is_open
+    assert waits == [3.0, 3.0] and llm.provider.failures_in_a_row == 0 and not llm.is_open
 
 
 def test_a_daily_limit_fails_at_once(settings):
