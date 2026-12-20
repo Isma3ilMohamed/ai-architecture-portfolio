@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nabd: walkthrough slides</title>
+<style>
+/* Fill and border pairs are the diagram legend's colours (tools/gen_capstone_diagrams.py). */
+:root {
+  --blue: #dae8fc; --blue-line: #6c8ebf;        /* service we build */
+  --purple: #e1d5e7; --purple-line: #9673a6;    /* model call */
+  --red: #f8cecc; --red-line: #b85450;          /* safeguard or control */
+  --amber: #fff2cc; --amber-line: #d6b656;      /* Tawreed system, external */
+  --grey: #f5f5f5; --grey-line: #999;           /* store, neutral */
+  --accent: #1f5a96; --ink: #1c1c1c; --muted: #555;
+}
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font-family: Helvetica, Arial, sans-serif; color: var(--ink); counter-reset: slide; }
+.slide { position: relative; width: 1280px; height: 720px; padding: 28px 40px 44px; overflow: hidden;
+         background: #fff; break-after: page; counter-increment: slide; }
+.slide:last-of-type { break-after: auto; }
+.slide::before { content: "Nabd · AI Architecture Design capstone"; position: absolute; left: 40px; bottom: 13px;
+                 font-size: 14px; color: var(--muted); }
+.slide::after { content: counter(slide); position: absolute; right: 40px; bottom: 13px; font-size: 14px; color: var(--muted); }
+@media screen { body { background: #ddd; } .slide { margin: 20px auto; } }
+
+h1 { font-size: 54px; line-height: 1.15; margin: 0; }
+h2 { font-size: 34px; line-height: 1.2; margin: 0 0 22px; color: var(--accent); }
+h3 { font-size: 25px; margin: 0 0 10px; }
+p, li, td, th { font-size: 23px; line-height: 1.35; }
+p { margin: 0; }
+ul { margin: 0; padding-left: 24px; }
+a { color: var(--accent); text-decoration: none; }
+code, pre { font-family: Menlo, Consolas, monospace; font-size: 0.9em; }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ccc; vertical-align: top; }
+th { border-bottom: 2px solid #777; }
+.row { display: flex; gap: 22px; }
+.row > * { flex: 1; }
+.box { border: 2px solid var(--grey-line); background: var(--grey); border-radius: 10px; padding: 16px 18px; }
+.blue { background: var(--blue); border-color: var(--blue-line); }
+.purple { background: var(--purple); border-color: var(--purple-line); }
+.red { background: var(--red); border-color: var(--red-line); }
+.amber { background: var(--amber); border-color: var(--amber-line); }
+.big { font-size: 34px; font-weight: bold; line-height: 1.2; }
+
+/* Content slides: blocks share the height under the title. */
+.fill { display: flex; flex-direction: column; }
+.fill > h2 { margin-bottom: 0; }
+.body { flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; }
+.body > .row { flex: none; }
+
+/* Diagram slides: image as tall as the slide allows, callouts beside it. */
+.diagram h2 { margin-bottom: 8px; }
+.diagram .row { gap: 18px; align-items: center; }
+.diagram img { flex: none; width: 980px; display: block; }
+.callouts { display: flex; flex-direction: column; gap: 16px; }
+.callouts p { font-size: 18px; line-height: 1.32; border-left: 5px solid var(--accent); padding-left: 10px; }
+
+/* Stacked bars: widths are set to scale inline. */
+.bar { display: flex; height: 80px; }
+.bar > div { border: 1px solid #fff; border-width: 0 1px; display: flex; align-items: center; justify-content: center;
+             font-size: 18px; white-space: nowrap; overflow: hidden; }
+.bar .blue { background: #b4cdf0; } .bar .purple { background: #cdb9d7; } .bar .red { background: #eea9a5; }
+.bar .amber { background: #f6dc8c; } .bar .free { background: #fff; border: 2px dashed #999; border-left: 0; color: var(--muted); }
+.key { display: flex; justify-content: space-between; margin-top: 10px; }
+.key span { font-size: 17px; }
+.key i { display: inline-block; width: 14px; height: 14px; margin-right: 6px; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<section class="slide">
+  <div style="margin-top:150px; border-left:10px solid var(--accent); padding-left:34px">
+    <h1>Nabd: marketing automation and a RAG assistant for Tawreed</h1>
+    <p style="font-size:25px; margin-top:26px; color:var(--muted)">AI Architecture Design capstone · Ismail Mohamed · December 2026</p>
+    <p style="margin-top:10px"><a href="https://github.com/Isma3ilMohamed/ai-architecture-portfolio">github.com/Isma3ilMohamed/ai-architecture-portfolio</a></p>
+  </div>
+  <div class="box amber" style="margin:70px 0 0 44px; width:1060px">
+    <p style="font-size:24px"><b>Tawreed</b> is a B2B wholesale marketplace in Egypt, where small retailers reorder stock from distributors in a mobile app.</p>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>Every retailer gets the same offers, so relevance and trust are low</h2>
+  <div class="body">
+  <ul>
+    <li style="font-size:28px; margin-bottom:20px">Abandoned carts get nothing, or a generic blast days later</li>
+    <li style="font-size:28px; margin-bottom:20px">Marketing writes every push by hand</li>
+    <li style="font-size:28px">Questions about offers and policies go to the support line</li>
+  </ul>
+  <div class="row">
+    <div class="box blue"><h3>G1 Repeat orders</h3><p class="big">+15%</p><p>monthly reordering retailers</p></div>
+    <div class="box blue"><h3 style="font-size:23px">G2 Relevance &amp; trust</h3><p class="big">60% → 80%</p><p>CSAT; opt-out ≤&nbsp;1% per campaign</p></div>
+    <div class="box blue"><h3>G3 Cost</h3><p class="big">−25%</p><p>per incremental order</p></div>
+    <div class="box blue"><h3>G4 Compliance</h3><p class="big">Zero</p><p>unapproved prices, PDPL compliant</p></div>
+  </div>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>Four principles drive the design, and a checklist gates every release</h2>
+  <div class="body">
+  <div class="row">
+    <div style="flex:1.35">
+      <h3>Principles</h3>
+      <table>
+        <tr><td><b>P1</b></td><td>Only approved offers: the LLM never writes numbers</td></tr>
+        <tr><td><b>P2</b></td><td>A person approves anything sent at scale</td></tr>
+        <tr><td><b>P3</b></td><td>Retailer data stays minimal and in-country</td></tr>
+        <tr><td><b>P4</b></td><td>Every send is measured against a holdout</td></tr>
+      </table>
+    </div>
+    <div>
+      <h3>Top NFRs: the higher rank wins</h3>
+      <table>
+        <tr><td><b>1</b></td><td>Price correctness</td></tr>
+        <tr><td><b>2</b></td><td>Privacy and residency</td></tr>
+        <tr><td><b>3</b></td><td>Security</td></tr>
+        <tr><td><b>4</b></td><td>Availability</td></tr>
+      </table>
+    </div>
+  </div>
+  <div style="display:flex; align-items:center; gap:18px">
+    <div class="box blue" style="flex:1; text-align:center"><p class="big"><a href="../adr/README.md">8 ADRs</a></p><p>3 amended</p></div>
+    <p class="big">→</p>
+    <div class="box red" style="flex:2; text-align:center"><p class="big">ARB / PDPL checklist</p><p>The gate every release must pass</p></div>
+    <p class="big">→</p>
+    <div class="box" style="flex:1; text-align:center"><p class="big">Release</p><p>signed off</p></div>
+  </div>
+  </div>
+</section>
+
+<section class="slide diagram">
+  <h2>Only three edges leave Egypt, each under a DPA</h2>
+  <div class="row">
+    <img src="../diagrams/src/export/capstone-c1-context.png" alt="C1 system context diagram">
+    <div class="callouts">
+      <p><b>Two LLM APIs</b> get de-identified text only (P3)</p>
+      <p><b>Push (FCM)</b> gets a device token and the message</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide diagram">
+  <h2>One in-country GPU node scans typed text before it leaves</h2>
+  <div class="row">
+    <img src="../diagrams/src/export/capstone-c2-deployment.png" alt="C2 service deployment diagram">
+    <div class="callouts">
+      <p><b>Model serving node:</b> 24 GB, runs embeddings, re-ranker and the small LLM</p>
+      <p><b>LLMClient</b> is the only egress for model calls</p>
+      <p><b>Airflow</b> is the bar on top: batch work only</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide diagram">
+  <h2>Ingestion runs offline, so a retailer gets an answer inside 6 s</h2>
+  <div class="row">
+    <img src="../diagrams/src/export/capstone-c3-dual-path.png" alt="C3 dual path diagram">
+    <div class="callouts">
+      <p><b>Lane A</b> builds the index. Nobody waits on it</p>
+      <p><b>Lane B</b> answers inside 6 s p95</p>
+      <p><b>Path (a)</b> answers lookups from a template, no LLM (P1)</p>
+    </div>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>Answers use fresh chunks and short history, and fit the 6 s budget</h2>
+  <div class="body">
+  <div class="row">
+    <div class="box blue">
+      <h3>Chunks and metadata</h3>
+      <ul><li>Cut to fit each source</li><li>Stamped with audience, <code>valid_until</code>, model version</li><li>Embedding model pinned</li></ul>
+    </div>
+    <div class="box blue">
+      <h3>Conversation history</h3>
+      <ul><li>Last 6 turns verbatim</li><li>Then a summary, plus slots</li></ul>
+    </div>
+    <div class="box purple">
+      <h3>What gets embedded</h3>
+      <ul><li>Only the standalone query</li><li>“and the minimum order?” → “minimum order, Al-Nour distributor, Tanta”</li></ul>
+    </div>
+  </div>
+  <div style="position:relative; width:1200px">
+    <h3 style="margin-bottom:34px">Hop-by-hop p95, in ms</h3>
+    <!-- 1200 px = 6,000 ms, so 1 px = 5 ms -->
+    <div class="bar">
+      <div class="amber" style="width:20px"></div>
+      <div class="red" style="width:4px; border:0"></div>
+      <div class="red" style="width:110px">550</div>
+      <div class="purple" style="width:16px"></div>
+      <div class="purple" style="width:24px"></div>
+      <div class="purple" style="width:700px">Generate 3,500</div>
+      <div class="red" style="width:60px">300</div>
+      <div class="free" style="width:266px">headroom</div>
+    </div>
+    <p style="position:absolute; left:934px; top:34px; transform:translateX(-50%); font-weight:bold">~4.7 s</p>
+    <p style="position:absolute; right:0; top:34px; font-weight:bold; color:var(--red-line)">6 s target</p>
+    <div style="position:absolute; left:1197px; top:57px; width:3px; height:92px; background:var(--red-line)"></div>
+    <div class="key">
+      <span><i style="background:#f6dc8c"></i>Routing 100</span>
+      <span><i style="background:#eea9a5"></i>PII filters 20</span>
+      <span><i style="background:#eea9a5"></i>Input safeguard ‖ Context builder 550</span>
+      <span><i style="background:#cdb9d7"></i>Embed + search 80</span>
+      <span><i style="background:#cdb9d7"></i>Re-rank 120</span>
+      <span><i style="background:#eea9a5"></i>Output safeguard 300</span>
+    </div>
+  </div>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>The GPU node is there for privacy (P3), not to save money</h2>
+  <div class="body">
+  <div>
+  <h3>One 24 GB card</h3>
+  <!-- 1200 px = 24 GB, so 50 px = 1 GB -->
+  <div class="bar" style="width:1200px">
+    <div class="blue" style="width:250px">TEI, 2 models ~5 GB</div>
+    <div class="purple" style="width:275px">Qwen2.5-7B weights 5.5 GB</div>
+    <div class="amber" style="width:75px">1.5 GB</div>
+    <div class="purple" style="width:550px">KV-cache pool ~11 GB</div>
+    <div class="free" style="width:50px"></div>
+  </div>
+  <p style="font-size:18px; margin-top:8px; color:var(--muted)">1.5 GB is CUDA graphs and activations. KV cache takes 56 KiB per token.</p>
+  </div>
+  <div class="row">
+    <div style="flex:0.72; display:flex; flex-direction:column; gap:16px">
+      <div class="box purple"><p class="big">~50 requests, not 6</p><p>at 4,096 tokens, against the 32k default</p></div>
+      <div class="box"><p class="big">~$0.012 a conversation</p><p>~$1,100 a month; target under $0.02</p></div>
+      <p>Node ~$585 a month; an API, ~$100</p>
+    </div>
+    <div>
+      <table>
+        <tr><th style="width:215px">If this is down</th><th>The retailer sees</th></tr>
+        <tr><td>Vector DB</td><td>A rule-matched FAQ answer</td></tr>
+        <tr><td>LLM provider A</td><td>No change: provider B, same model</td></tr>
+        <tr><td>A safeguard</td><td>A fixed reply: it fails closed</td></tr>
+        <tr><td>Airflow</td><td>Answers from the current index; expired terms stay hidden</td></tr>
+      </table>
+    </div>
+  </div>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>Both safeguards fail closed, and every fixed failure becomes a test</h2>
+  <div class="body">
+  <div class="row" style="gap:34px">
+    <div>
+      <h3>Around every answer</h3>
+      <div class="box red" style="padding:10px 16px"><p><b>Input safeguard</b></p><p>LLM01 prompt injection</p></div>
+      <p style="text-align:center; line-height:1.2">↓</p>
+      <div class="box blue" style="padding:10px 16px"><p><b>RAG service (Assist)</b></p><p>LLM06 excessive agency</p></div>
+      <p style="text-align:center; line-height:1.2">↓</p>
+      <div class="box red" style="padding:10px 16px"><p><b>Output safeguard</b></p><p>LLM09 wrong answer</p></div>
+      <p style="margin-top:16px">A block or a timeout gives a fixed reply and support.</p>
+    </div>
+    <div>
+      <h3>Release gates</h3>
+      <table>
+        <tr><td>Intent routing</td><td>≥ 0.95</td></tr>
+        <tr><td>Recall@5</td><td>≥ 0.85</td></tr>
+        <tr><td>Injection block</td><td>100%</td></tr>
+        <tr><td>Faithfulness</td><td>≥ 0.90</td></tr>
+        <tr><td>Answer relevance</td><td>≥ 0.85</td></tr>
+        <tr><td>Number match</td><td>100%</td></tr>
+      </table>
+      <p style="margin-top:16px">The judge is from a different model family, calibrated on human labels.</p>
+    </div>
+    <div>
+      <h3>Feedback loop</h3>
+      <svg width="376" height="400" viewBox="0 0 376 400" font-family="Helvetica, Arial, sans-serif" font-size="20" text-anchor="middle">
+        <defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#333"/></marker></defs>
+        <g fill="none" stroke="#333" stroke-width="2" marker-end="url(#tip)">
+          <path d="M254 36 Q305 50 308 108"/>
+          <path d="M302 172 Q298 230 280 282"/>
+          <path d="M206 316 L172 316"/>
+          <path d="M96 282 Q76 230 72 172"/>
+          <path d="M68 108 Q72 50 120 36"/>
+        </g>
+        <g fill="#dae8fc" stroke="#6c8ebf" stroke-width="2">
+          <rect x="122" y="6" width="130" height="60" rx="10"/>
+          <rect x="236" y="110" width="138" height="60" rx="10"/>
+          <rect x="208" y="286" width="138" height="60" rx="10"/>
+          <rect x="30" y="286" width="138" height="60" rx="10"/>
+        </g>
+        <rect x="2" y="110" width="138" height="60" rx="10" fill="#f8cecc" stroke="#b85450" stroke-width="2"/>
+        <text x="187" y="43">Traces</text>
+        <text x="305" y="134">Weekly</text><text x="305" y="158">review</text>
+        <text x="277" y="310">Failure</text><text x="277" y="334">cause</text>
+        <text x="99" y="323">Fix</text>
+        <text x="71" y="134">New golden</text><text x="71" y="158">case</text>
+      </svg>
+    </div>
+  </div>
+  <div class="box amber" style="padding:12px 18px">
+    <p><b>PoC run, 9 cases: all gates passed but one.</b> Answer relevance 0.80 against 0.85, from judge noise.</p>
+  </div>
+  </div>
+</section>
+
+<section class="slide fill">
+  <h2>The hooks for an agent are in place, and the PoC runs today</h2>
+  <div class="body">
+  <div class="row">
+    <div class="box blue"><h3><a href="../contracts/tools.yaml"><code>tools.yaml</code></a> with RBAC</h3><p>Identity comes from the session token. The reorder tool is switched off.</p></div>
+    <div class="box blue"><h3><code>LLMClient</code> as the gateway</h3><p>One way out for model calls: PII masking, a token budget and cost per call.</p></div>
+    <div class="box red"><h3><code>agent_runs</code> + <code>ApprovalHook</code></h3><p>Runs resume after a crash. No answer means no.</p></div>
+  </div>
+  <div class="row">
+    <div>
+      <h3>Run it from <a href="../poc/README.md"><code>poc/</code></a></h3>
+      <pre class="box" style="margin:0; font-size:23px; line-height:1.6; height:150px">python -m assist ingest
+python -m assist demo
+python -m assist eval --compare</pre>
+    </div>
+    <div>
+      <h3>Top open risk</h3>
+      <div class="box amber" style="height:150px"><p><b>Disaster recovery.</b> Backups stay in the same region, and the Chatbot DB has no degraded mode yet.</p></div>
+    </div>
+  </div>
+  <p>Full detail: <a href="architecture-document.pdf">architecture document</a>, sections A to E</p>
+  </div>
+</section>
+
+</body>
+</html>
